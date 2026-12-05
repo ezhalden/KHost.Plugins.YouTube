@@ -1,7 +1,7 @@
 {
   "id": "88f42c92-f15a-443c-afa0-0983f05fdbb4",
   "name": "YouTube Search",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Ezra Halden",
   "description": "Search YouTube for karaoke videos.",
   "icon": "search",
