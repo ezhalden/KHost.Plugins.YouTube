@@ -28,7 +28,7 @@ public class YouTubePluginTests : IDisposable
         var saved = Path.Combine(_dir, "saved-after-construction");
         var monitor = Substitute.For<IOptionsMonitor<YouTubeSettings>>();
         monitor.CurrentValue.Returns(new YouTubeSettings { YtDlpPath = Path.Combine(_dir, "at-construction") });
-        var plugin = new YouTubePlugin(NullLogger<YouTubePlugin>.Instance, monitor, Substitute.For<IHttpClientFactory>());
+        var plugin = new YouTubePlugin(NullLogger<YouTubePlugin>.Instance, monitor, Substitute.For<IHttpClientFactory>(), Substitute.For<IHostDirectories>());
 
         monitor.CurrentValue.Returns(new YouTubeSettings { YtDlpPath = saved });
         await plugin.InitializeAsync(_context);
@@ -92,7 +92,7 @@ public class YouTubePluginTests : IDisposable
             gate.Wait(TimeSpan.FromSeconds(10));
             return new YouTubeSettings { YtDlpPath = missing };
         });
-        var plugin = new YouTubePlugin(NullLogger<YouTubePlugin>.Instance, monitor, Substitute.For<IHttpClientFactory>());
+        var plugin = new YouTubePlugin(NullLogger<YouTubePlugin>.Instance, monitor, Substitute.For<IHttpClientFactory>(), Substitute.For<IHostDirectories>());
 
         var init = Task.Run(() => plugin.InitializeAsync(_context));
         var returned = await Task.WhenAny(init, Task.Delay(TimeSpan.FromSeconds(3))) == init;

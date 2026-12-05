@@ -291,7 +291,7 @@ public class YouTubeMediaProviderTests : IDisposable
         plugin.CurrentValue.Returns(_ => settings);
         var provider = new YouTubeMediaProvider(
             plugin, _library, _queue, _performances, NullLogger<YouTubeMediaProvider>.Instance, _flash,
-            Substitute.For<IFFmpegService>(), Substitute.For<IHttpClientFactory>());
+            Substitute.For<IFFmpegService>(), Substitute.For<IHttpClientFactory>(), Substitute.For<IHostDirectories>());
 
         Assert.Empty(await provider.SearchAsync("africa"));
 
@@ -571,6 +571,57 @@ public class YouTubeMediaProviderTests : IDisposable
         await Enqueue(entity);
 
         Assert.Contains("--newline", _runner.Calls.Single());
+    }
+
+    /// <summary>yt-dlp looks for ffmpeg only on PATH, and the host keeps its own in its data folder.
+    /// Without the location a venue machine gets loose video and audio files, never the .mp4.</summary>
+    [Fact]
+    public async Task DownloadAndEnqueueAsync_HostHasFFmpeg_PointsYtDlpAtIt()
+    {
+        var ffmpeg = Path.Combine(_mediaDirectory, "bin", "ffmpeg.exe");
+        var provider = BuildProviderWithFFmpeg(() => ffmpeg);
+        var entity = BuildEntity("dl-ffmpeg", "Song", "", null, "");
+        var destination = TrackDestinationFor(entity);
+        StubBegin(Guid.NewGuid());
+        _runner.OnRun = _ => File.WriteAllBytes(destination, [1]);
+
+        await provider.Actions.Single().PerformAsync(entity);
+
+        var arguments = _runner.Calls.Single().ToList();
+        var index = arguments.IndexOf("--ffmpeg-location");
+        Assert.True(index >= 0, "yt-dlp was not told where the host's ffmpeg is");
+        Assert.Equal(ffmpeg, arguments[index + 1]);
+    }
+
+    [Fact]
+    public async Task DownloadAndEnqueueAsync_HostHasNoFFmpeg_LeavesYtDlpToPath()
+    {
+        var provider = BuildProviderWithFFmpeg(() => null);
+        var entity = BuildEntity("dl-no-ffmpeg", "Song", "", null, "");
+        var destination = TrackDestinationFor(entity);
+        StubBegin(Guid.NewGuid());
+        _runner.OnRun = _ => File.WriteAllBytes(destination, [1]);
+
+        await provider.Actions.Single().PerformAsync(entity);
+
+        Assert.DoesNotContain("--ffmpeg-location", _runner.Calls.Single());
+    }
+
+    /// <summary>The lookup is a convenience for the merge; a failing one must not cost the download.</summary>
+    [Fact]
+    public async Task DownloadAndEnqueueAsync_FFmpegLookupThrows_StillDownloads()
+    {
+        var provider = BuildProviderWithFFmpeg(() => throw new IOException("bin unreadable"));
+        var entity = BuildEntity("dl-ffmpeg-throws", "Song", "", null, "");
+        var destination = TrackDestinationFor(entity);
+        var mediaId = Guid.NewGuid();
+        StubBegin(mediaId);
+        _runner.OnRun = _ => File.WriteAllBytes(destination, [1]);
+
+        await provider.Actions.Single().PerformAsync(entity);
+
+        Assert.DoesNotContain("--ffmpeg-location", _runner.Calls.Single());
+        await _library.Received(1).CompleteImportAsync(mediaId);
     }
 
     [Fact]
@@ -1253,6 +1304,11 @@ public class YouTubeMediaProviderTests : IDisposable
         _runner.Gate.SetResult("");
         await enqueue;
     }
+
+    private YouTubeMediaProvider BuildProviderWithFFmpeg(Func<string?> locateFFmpeg)
+        => new(
+            _settings, _library, _queue, _performances, NullLogger<YouTubeMediaProvider>.Instance, _flash,
+            _runner.RunAsync, TagAsync, locateFFmpeg);
 
     private YouTubeMediaProvider BuildProvider(YouTubeSettings settings)
     {

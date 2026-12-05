@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using KHost.Abstractions.Services;
 
 namespace KHost.Plugins.YouTube;
 
@@ -116,6 +117,13 @@ public sealed class YtDlpResolver
             };
         }
     }
+
+    /// <summary>Where this plugin keeps the yt-dlp it fetches: a folder of its own in the host's bin.</summary>
+    /// <remarks>Not beside the host's executable: an installer owns that folder, and on Windows every
+    /// KHost update replaces it whole, deleting yt-dlp each time. The host's bin is in its data folder,
+    /// which no install, update or uninstall touches, and is where the host keeps its own ffmpeg.</remarks>
+    public static string ToolsDirectoryIn(IHostDirectories directories)
+        => Path.Combine(directories.BinDirectory, "yt-dlp");
 
     /// <summary>What the binary is called once it is ours, whatever the asset was named.</summary>
     public static string ExecutableName => OperatingSystem.IsWindows() ? "yt-dlp.exe" : "yt-dlp";

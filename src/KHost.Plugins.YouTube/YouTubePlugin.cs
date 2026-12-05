@@ -19,21 +19,27 @@ public sealed class YouTubePlugin : IPlugin<YouTubeSettings>
     private readonly ILogger<YouTubePlugin> _logger;
     private readonly IOptionsMonitor<YouTubeSettings> _settings;
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly IHostDirectories _directories;
 
     // Resolved from the host's container: the loader builds plugins with ActivatorUtilities, so a
     // constructor parameter the host can supply is simply handed over.
-    public YouTubePlugin(ILogger<YouTubePlugin> logger, IOptionsMonitor<YouTubeSettings> settings, IHttpClientFactory httpClientFactory)
+    public YouTubePlugin(
+        ILogger<YouTubePlugin> logger,
+        IOptionsMonitor<YouTubeSettings> settings,
+        IHttpClientFactory httpClientFactory,
+        IHostDirectories directories)
     {
         _logger = logger;
         _settings = settings;
         _httpClientFactory = httpClientFactory;
+        _directories = directories;
     }
 
     public Task InitializeAsync(IPluginContext context, CancellationToken cancellationToken = default)
     {
         var resolver = YtDlpResolver.WithLivePath(
             () => _settings.CurrentValue.YtDlpPath,
-            Path.Combine(AppContext.BaseDirectory, "cache", "tools"),
+            YtDlpResolver.ToolsDirectoryIn(_directories),
             _httpClientFactory);
 
         // Started, not awaited: a first run fetches 35MB, and startup is a window the host is
