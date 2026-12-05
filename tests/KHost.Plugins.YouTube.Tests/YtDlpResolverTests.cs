@@ -1,3 +1,4 @@
+using KHost.Abstractions.Services;
 using KHost.Plugins.YouTube;
 using System.IO.Compression;
 using System.Net;
@@ -599,5 +600,33 @@ public class YtDlpResolverTests : IDisposable
         public DateTimeOffset Now { get; set; } = new(2026, 10, 3, 12, 0, 0, TimeSpan.Zero);
 
         public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    /// <summary>Not beside the executable: a KHost update replaces that folder and deleted yt-dlp with it.</summary>
+    [Fact]
+    public void ToolsDirectoryIn_IsInTheHostsBin_NotTheInstallFolder()
+    {
+        var directories = Substitute.For<IHostDirectories>();
+        var bin = Path.Combine(Path.GetTempPath(), "khost-data", "bin");
+        directories.BinDirectory.Returns(bin);
+
+        var tools = YtDlpResolver.ToolsDirectoryIn(directories);
+
+        Assert.Equal(Path.Combine(bin, "yt-dlp"), tools);
+        Assert.False(
+            Path.GetFullPath(tools).StartsWith(Path.GetFullPath(AppContext.BaseDirectory), StringComparison.OrdinalIgnoreCase),
+            "yt-dlp would sit in the folder an update replaces");
+    }
+
+    [Fact]
+    public void OwnsCopyAt_ACopyInTheHostsBin_IsOurs()
+    {
+        var directories = Substitute.For<IHostDirectories>();
+        directories.BinDirectory.Returns(Path.Combine(Path.GetTempPath(), "khost-data", "bin"));
+        var tools = YtDlpResolver.ToolsDirectoryIn(directories);
+
+        var resolver = new YtDlpResolver(null, tools);
+
+        Assert.True(resolver.OwnsCopyAt(Path.Combine(tools, YtDlpResolver.ExecutableName)));
     }
 }

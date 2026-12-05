@@ -28,6 +28,9 @@ public class YouTubeMediaProvider : IMediaProvider, IMediaRefetcher
     private readonly YtDlpRunner _run;
     private readonly Mp4Tagger? _tag;
 
+    // Asked per download, not once: the host installs ffmpeg on first run, possibly after this was built.
+    private readonly Func<string?>? _locateFFmpeg;
+
     // Read per use: a save made while the host runs must reach the next search and download.
     private YouTubeSettings Settings => _settings.CurrentValue;
 
@@ -49,8 +52,12 @@ public class YouTubeMediaProvider : IMediaProvider, IMediaRefetcher
         ILogger<YouTubeMediaProvider> logger,
         IFlashService flash,
         IFFmpegService ffmpeg,
-        IHttpClientFactory httpClientFactory)
-        : this(settings, media, queue, performances, logger, flash, BuildRunner(settings, httpClientFactory), Mp4Tags.Using(ffmpeg))
+        IHttpClientFactory httpClientFactory,
+        IHostDirectories directories)
+        : this(
+            settings, media, queue, performances, logger, flash,
+            BuildRunner(settings, httpClientFactory, directories), Mp4Tags.Using(ffmpeg),
+            () => ffmpeg.Locate(FFmpegTool.FFmpeg))
     {
     }
 
@@ -62,7 +69,8 @@ public class YouTubeMediaProvider : IMediaProvider, IMediaRefetcher
         ILogger<YouTubeMediaProvider> logger,
         IFlashService flash,
         YtDlpRunner run,
-        Mp4Tagger? tag = null)
+        Mp4Tagger? tag = null,
+        Func<string?>? locateFFmpeg = null)
     {
         _settings = settings;
         _media = media;
@@ -72,6 +80,7 @@ public class YouTubeMediaProvider : IMediaProvider, IMediaRefetcher
         _flash = flash;
         _run = run;
         _tag = tag;
+        _locateFFmpeg = locateFFmpeg;
 
         Actions = [
             new() {
@@ -277,11 +286,34 @@ public class YouTubeMediaProvider : IMediaProvider, IMediaRefetcher
                 : null;
     }
 
-    private static YtDlpRunner BuildRunner(IOptionsMonitor<YouTubeSettings> settings, IHttpClientFactory httpClientFactory)
+    /// <summary>Points yt-dlp at the host's ffmpeg. yt-dlp looks only on PATH, and the host installs
+    /// its own into its data folder, which is not on it: without this a venue machine gets the video
+    /// and audio as two loose files and never the merged <c>.mp4</c> the import waits for.</summary>
+    /// <remarks>Nothing is passed when the host has none, which leaves yt-dlp to PATH as before.</remarks>
+    private IEnumerable<string> FFmpegLocationArguments()
+    {
+        string? path;
+
+        try
+        {
+            path = _locateFFmpeg?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            // A lookup that throws must not cost the download; yt-dlp still tries PATH itself.
+            _logger.LogWarning(ex, "Could not locate the host's ffmpeg for yt-dlp");
+            return [];
+        }
+
+        return string.IsNullOrWhiteSpace(path) ? [] : ["--ffmpeg-location", path];
+    }
+
+    private static YtDlpRunner BuildRunner(
+        IOptionsMonitor<YouTubeSettings> settings, IHttpClientFactory httpClientFactory, IHostDirectories directories)
     {
         var resolver = YtDlpResolver.WithLivePath(
             () => settings.CurrentValue.YtDlpPath,
-            Path.Combine(AppContext.BaseDirectory, "cache", "tools"),
+            YtDlpResolver.ToolsDirectoryIn(directories),
             httpClientFactory);
 
         return new YtDlp(resolver).RunAsync;
@@ -420,6 +452,7 @@ public class YouTubeMediaProvider : IMediaProvider, IMediaRefetcher
                     // Without it yt-dlp rewrites its progress line in place with carriage
                     // returns, so line-by-line streaming never sees an update.
                     "--newline",
+                    .. FFmpegLocationArguments(),
                 ],
                 ticket.Cancellation,
                 OnLine);
